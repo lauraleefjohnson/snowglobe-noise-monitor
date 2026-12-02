@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SnowGlobe — Winter Classroom Noise Monitor</title>
+  <!-- Tailwind CSS for clean, responsive UI controls -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Google Fonts: Fredoka for playful rounded classroom headings, Inter for clean UI -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <!-- Font Awesome for crisp UI icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    body, html {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: 'Inter', sans-serif;
+      background-color: #0b192c;
+    }
+
+    h1, h2, h3, .font-playful {
+      font-family: 'Fredoka', sans-serif;
+    }
+
+    /* Fullscreen Canvas */
+    #winterCanvas {
+      display: block;
+      width: 100vw;
+      height: 100vh;
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 1;
+    }
+
+    /* Icy Frost Edge Overlay when too loud */
+    #frostOverlay {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 15;
+      opacity: 0;
+      transition: opacity 0.35s ease;
+      box-shadow:
+        inset 0 0 85px 25px rgba(186, 230, 253, 0.85),
+        inset 0 0 160px 55px rgba(56, 189, 248, 0.45);
+      border: 6px solid rgba(224, 242, 254, 0.75);
+    }
+
+    #frostOverlay.active {
+      opacity: 1;
+    }
+
+    /* Custom Range Sliders */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: rgba(255, 255, 255, 0.2);
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+      cursor: pointer;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+      transition: transform 0.15s ease, background-color 0.15s ease;
+    }
+
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.15);
+      background: #7dd3fc;
+    }
+
+    input[type="range"]::-moz-range-thumb {
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #38bdf8;
+      border: 2px solid #ffffff;
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      cursor: pointer;
+    }
+
+    /* Subtle pulse animation for alert badge */
+    @keyframes gentleBounce {
+      0%, 100% { transform: translateY(0) scale(1); }
+      50% { transform: translateY(-6px) scale(1.03); }
+    }
+
+    .animate-gentle-bounce {
+      animation: gentleBounce 1.1s infinite ease-in-out;
+    }
+  </style>
+</head>
+<body class="text-white antialiased">
+
+  <!-- Interactive Winter Physics Canvas -->
+  <canvas id="winterCanvas"></canvas>
+
+  <!-- Icy Frost Screen Border Overlay for Loud Alerts -->
+  <div id="frostOverlay"></div>
+
+  <!-- Actionable Microphone Troubleshooting Banner -->
+  <div id="micTroubleshootBanner" class="fixed top-20 sm:top-20 left-1/2 -translate-x-1/2 z-40 w-[94%] max-w-2xl hidden">
+    <div class="bg-slate-900/90 backdrop-blur-xl border border-amber-400/50 rounded-2xl p-4 shadow-2xl text-left flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div class="flex items-start gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0 mt-0.5">
+          <i class="fa-solid fa-triangle-exclamation"></i>
+        </div>
+        <div class="space-y-1">
+          <h3 id="troubleshootTitle" class="text-sm font-bold text-amber-200">Microphone Permission Needed</h3>
+          <p id="troubleshootDesc" class="text-xs text-slate-200 leading-relaxed"></p>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0 self-end sm:self-center">
+        <button id="retryMicBtn" class="bg-sky-500 hover:bg-sky-400 text-white text-xs font-semibold px-3.5 py-2 rounded-xl transition cursor-pointer whitespace-nowrap">
+          <i class="fa-solid fa-rotate-right mr-1"></i>Retry Permission
+        </button>
+        <button id="openNewTabBtn" class="bg-slate-800 hover:bg-slate-700 text-sky-200 border border-white/15 text-xs font-semibold px-3.5 py-2 rounded-xl transition cursor-pointer whitespace-nowrap">
+          <i class="fa-solid fa-arrow-up-right-from-square mr-1"></i>Open in New Tab
+        </button>
+        <button id="dismissTroubleshootBtn" title="Dismiss" class="text-slate-400 hover:text-white p-1.5 transition cursor-pointer">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Top Header & Live Noise Meter Bar -->
+  <header class="fixed top-0 left-0 right-0 z-20 p-3 sm:p-4 pointer-events-none flex flex-col sm:flex-row items-center justify-between gap-3">
+    <!-- Brand / Title Pill -->
+    <div class="pointer-events-auto flex items-center gap-3 bg-slate-900/65 backdrop-blur-md border border-white/15 px-4 py-2 rounded-2xl shadow-xl">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-500 flex items-center justify-center shadow-inner text-white text-lg">
+        <i class="fa-solid fa-snowflake"></i>
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-bold tracking-wide text-sky-100 leading-tight">SnowGlobe Monitor</h1>
+        <p id="statusSubtitle" class="text-[11px] text-sky-300/80 font-medium">Ready to listen to the classroom</p>
+      </div>
+    </div>
+
+    <!-- Live Volume Meter & Threshold Indicator -->
+    <div class="pointer-events-auto flex items-center gap-3 bg-slate-900/65 backdrop-blur-md border border-white/15 px-4 py-2.5 rounded-2xl shadow-xl w-full max-w-md">
+      <div class="flex items-center gap-2 min-w-[76px]">
+        <i id="meterIcon" class="fa-solid fa-volume-low text-sky-400 text-sm"></i>
+        <span id="volumeLabel" class="text-xs font-semibold uppercase tracking-wider text-sky-200">Quiet</span>
+      </div>
+
+      <!-- Progress Track -->
+      <div class="relative flex-1 h-4 bg-slate-950/80 rounded-full overflow-hidden border border-white/10 p-0.5">
+        <!-- Live Fill Bar -->
+        <div id="volumeBarFill" class="h-full rounded-full transition-all duration-75 bg-gradient-to-r from-sky-400 via-teal-300 to-rose-500" style="width: 4%;"></div>
+        <!-- Alert Threshold Marker Line -->
+        <div id="thresholdMarker" class="absolute top-0 bottom-0 w-1 bg-amber-300 shadow-[0_0_8px_#fcd34d] z-10 transition-all duration-150" style="left: 72%;"></div>
+      </div>
+
+      <span id="volumePercent" class="text-xs font-mono font-bold text-slate-200 w-9 text-right">0%</span>
+    </div>
+  </header>
+
+  <!-- "Too Loud!" Blizzard Warning Banner -->
+  <div id="blizzardAlertBanner" class="fixed top-24 sm:top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none opacity-0 scale-90 transition-all duration-300">
+    <div class="animate-gentle-bounce bg-gradient-to-r from-sky-900/90 via-indigo-900/90 to-sky-900/90 backdrop-blur-lg border-2 border-sky-300/80 px-6 py-3.5 rounded-3xl shadow-[0_10px_40px_rgba(56,189,248,0.45)] flex items-center gap-4">
+      <div class="w-11 h-11 rounded-2xl bg-sky-400/20 border border-sky-300/50 flex items-center justify-center text-2xl text-sky-200">
+        <i class="fa-solid fa-wind"></i>
+      </div>
+      <div>
+        <h2 class="text-lg sm:text-xl font-bold text-white tracking-wide">Shhh! Blizzard Warning!</h2>
+        <p class="text-xs sm:text-sm text-sky-200">Voices are getting a bit too loud—let's bring back a calm snowfall.</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Welcome / Onboarding Modal Overlay -->
+  <div id="welcomeModal" class="fixed inset-0 z-40 bg-slate-950/75 backdrop-blur-md flex items-center justify-center p-4 transition-opacity duration-300">
+    <div class="bg-slate-900/95 border border-sky-400/30 rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl text-center relative overflow-hidden">
+      <!-- Decorative Glow -->
+      <div class="absolute -top-24 -right-24 w-48 h-48 bg-sky-500/20 rounded-full blur-3xl pointer-events-none"></div>
+      <div class="absolute -bottom-24 -left-24 w-48 h-48 bg-indigo-500/20 rounded-full blur-3xl pointer-events-none"></div>
+
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 flex items-center justify-center text-3xl text-white shadow-lg">
+        <i class="fa-solid fa-snowflake"></i>
+      </div>
+
+      <h2 class="text-2xl sm:text-3xl font-bold text-white mb-2">Welcome to SnowGlobe!</h2>
+      <p class="text-slate-300 text-sm sm:text-base mb-6 leading-relaxed">
+        A peaceful winter noise monitor for your classroom. When voices stay calm, snow settles gently on the ground. When noise rises, snowballs, snowflakes, and winter friends bounce into a flurry!
+      </p>
+
+      <!-- Privacy & Mic Info Box -->
+      <div class="bg-slate-800/80 border border-white/10 rounded-2xl p-4 mb-6 text-left flex items-start gap-3">
+        <i class="fa-solid fa-shield-halved text-teal-400 text-lg mt-0.5"></i>
+        <div class="text-xs text-slate-300 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <p class="font-semibold text-white">100% Private & Browser-Based</p>
+            <span id="permStatusBadge" class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-700/90 text-sky-300 border border-sky-400/30">
+              Mic: Prompt
+            </span>
+          </div>
+          <p>Audio is analyzed live on your device to measure volume only—nothing is ever recorded or sent anywhere.</p>
+        </div>
+      </div>
+
+      <!-- Error message area if mic blocked -->
+      <div id="modalErrorBox" class="hidden mb-4 bg-rose-500/20 border border-rose-400/50 text-rose-200 text-xs rounded-xl p-3 text-left leading-relaxed"></div>
+
+      <div class="flex flex-col sm:flex-row gap-3 justify-center">
+        <button id="startMicHeroBtn" class="flex-1 bg-gradient-to-r from-sky-400 to-blue-600 hover:from-sky-300 hover:to-blue-500 text-white font-semibold py-3.5 px-6 rounded-2xl shadow-[0_0_25px_rgba(56,189,248,0.45)] transition-all flex items-center justify-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-microphone"></i>
+          <span>Enable Microphone</span>
+        </button>
+        <button id="startDemoHeroBtn" class="flex-1 bg-slate-800/80 hover:bg-slate-700/90 backdrop-blur-md text-sky-200 border border-white/15 font-semibold py-3.5 px-6 rounded-2xl transition-all flex items-center justify-center gap-2 cursor-pointer">
+          <i class="fa-solid fa-sliders"></i>
+          <span>Continue in Demo Mode</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Bottom Teacher Control Bar -->
+  <div class="fixed bottom-3 sm:bottom-5 left-1/2 -translate-x-1/2 z-20 w-[95%] max-w-5xl">
+    <!-- Collapse / Expand Toggle Tab -->
+    <div class="flex justify-end mb-1.5 pr-2">
+      <button id="toggleControlsBtn" class="bg-slate-900/75 hover:bg-slate-800/90 backdrop-blur-md text-sky-200 text-xs font-medium px-3.5 py-1.5 rounded-full border border-white/15 shadow-lg flex items-center gap-1.5 transition-all cursor-pointer">
+        <i id="toggleControlsIcon" class="fa-solid fa-chevron-down"></i>
+        <span id="toggleControlsText">Hide Controls</span>
+      </button>
+    </div>
+
+    <!-- Main Control Panel -->
+    <div id="controlPanelBody" class="bg-slate-900/80 backdrop-blur-xl border border-white/15 rounded-3xl p-4 sm:p-5 shadow-2xl transition-all duration-300">
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
+
+        <!-- 1. Mic & Demo Controls (3 cols) -->
+        <div class="md:col-span-3 flex flex-col gap-2">
+          <div class="flex items-center gap-2">
+            <button id="micToggleBtn" class="flex-1 bg-sky-500 hover:bg-sky-400 text-white font-semibold py-2.5 px-3 rounded-2xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer">
+              <i id="micToggleIcon" class="fa-solid fa-microphone"></i>
+              <span id="micToggleLabel">Enable Mic</span>
+            </button>
+            <button id="demoModeBtn" title="Simulate classroom noise without a microphone" class="bg-slate-800 hover:bg-slate-700 text-sky-200 border border-white/15 font-semibold py-2.5 px-3 rounded-2xl text-xs sm:text-sm transition-all flex items-center justify-center gap-1.5 cursor-pointer">
+              <i class="fa-solid fa-wand-magic-sparkles"></i>
+              <span>Demo</span>
+            </button>
+          </div>
+
+          <!-- Demo Volume Slider (Visible when Demo Mode is active) -->
+          <div id="demoSliderContainer" class="hidden bg-slate-950/60 border border-sky-400/30 rounded-xl px-3 py-2 flex items-center gap-2">
+            <span class="text-[11px] font-semibold text-sky-300 whitespace-nowrap">Test Noise:</span>
+            <input id="demoVolumeSlider" type="range" min="0" max="100" value="25" class="w-full" />
+            <button id="demoSpikeBtn" class="text-[10px] bg-rose-500/80 hover:bg-rose-500 text-white font-bold px-2 py-1 rounded-lg transition cursor-pointer" title="Trigger a quick noise spike">
+              Spike!
+            </button>
+          </div>
+        </div>
+
+        <!-- 2. Winter Theme Selector (4 cols) -->
+        <div class="md:col-span-4 flex flex-col gap-1.5">
+          <span class="text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-1">Winter Theme</span>
+          <div class="grid grid-cols-4 gap-1.5 bg-slate-950/60 p-1.5 rounded-2xl border border-white/10">
+            <button data-theme="snowballs" class="theme-btn active bg-sky-500/30 border border-sky-400/60 text-white py-2 px-1 rounded-xl text-xs font-medium flex flex-col items-center gap-1 transition-all cursor-pointer">
+              <span class="text-base leading-none">⚪</span>
+              <span class="text-[10px]">Snowballs</span>
+            </button>
+            <button data-theme="snowflakes" class="theme-btn border border-transparent hover:bg-white/5 text-slate-300 py-2 px-1 rounded-xl text-xs font-medium flex flex-col items-center gap-1 transition-all cursor-pointer">
+              <span class="text-base leading-none">❄️</span>
+              <span class="text-[10px]">Flakes</span>
+            </button>
+            <button data-theme="marshmallows" class="theme-btn border border-transparent hover:bg-white/5 text-slate-300 py-2 px-1 rounded-xl text-xs font-medium flex flex-col items-center gap-1 transition-all cursor-pointer">
+              <span class="text-base leading-none">☁️</span>
+              <span class="text-[10px]">Mallows</span>
+            </button>
+            <button data-theme="friends" class="theme-btn border border-transparent hover:bg-white/5 text-slate-300 py-2 px-1 rounded-xl text-xs font-medium flex flex-col items-center gap-1 transition-all cursor-pointer">
+              <span class="text-base leading-none">🐧</span>
+              <span class="text-[10px]">Friends</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- 3. Sliders: Sensitivity, Alert Threshold & Count (5 cols) -->
+        <div class="md:col-span-5 grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-950/50 p-3 rounded-2xl border border-white/10">
+          <!-- Sensitivity -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center text-[11px]">
+              <span class="text-slate-300 font-medium">Mic Sensitivity</span>
+              <span id="sensitivityVal" class="text-sky-300 font-mono font-semibold">70%</span>
+            </div>
+            <input id="sensitivitySlider" type="range" min="10" max="100" value="70" class="w-full" />
+          </div>
+
+          <!-- Alert Threshold -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center text-[11px]">
+              <span class="text-slate-300 font-medium">Alert Limit</span>
+              <span id="thresholdVal" class="text-amber-300 font-mono font-semibold">72%</span>
+            </div>
+            <input id="thresholdSlider" type="range" min="30" max="95" value="72" class="w-full" />
+          </div>
+
+          <!-- Object Count + Chime Toggle -->
+          <div class="flex flex-col gap-1.5">
+            <div class="flex justify-between items-center text-[11px]">
+              <span class="text-slate-300 font-medium">Snow Count</span>
+              <div class="flex items-center gap-2">
+                <span id="countVal" class="text-teal-300 font-mono font-semibold">38</span>
+                <button id="chimeToggleBtn" title="Toggle gentle winter chime when too loud" class="text-amber-300 hover:text-amber-200 transition cursor-pointer">
+                  <i id="chimeIcon" class="fa-solid fa-bell"></i>
+                </button>
+              </div>
+            </div>
+            <input id="countSlider" type="range" min="15" max="80" value="38" class="w-full" />
+          </div>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * SnowGlobe — Winter Classroom Noise Monitor
+     * Complete self-contained physics simulation, Web Audio API microphone analyzer,
+     * procedural winter scenery renderer, and gentle Web Audio wind-chime alert.
+     */
+    (function () {
+      // ==========================================
+      // 1. STATE & CONFIGURATION
+      // ==========================================
+      const state = {
+        mode: 'idle', // 'idle' | 'mic' | 'demo'
+        theme: 'snowballs', // 'snowballs' | 'snowflakes' | 'marshmallows' | 'friends'
+        sensitivity: 0.7, // 0.1 to 1.0 (default boosted to 70% for responsive classroom pickup)
+        alertThreshold: 0.72, // 0.30 to 0.95
+        itemCount: 38, // 15 to 80
+        chimeEnabled: true,
+        controlsVisible: true,
+
+        // Live audio & physics metrics
+        rawVolume: 0,
+        smoothedVolume: 0,
+        demoVolume: 0.25,
+        demoSpikeTimer: 0,
+        isAlerting: false,
+        lastChimeTime: 0,
+
+        // Viewport dimensions
+        width: window.innerWidth,
+        height: window.innerHeight,
+        groundHeight: 75
+      };
+
+      // Audio API nodes
+      let audioCtx = null;
+      let analyser = null;
+      let micStream = null;
+      let dataArray = null;
+
+      // Canvas & Simulation Entities
+      const canvas = document.getElementById('winterCanvas');
+      const ctx = canvas.getContext('2d');
+      let particles = [];
+      let bgSnowflakes = [];
+      let trees = [];
+      let stars = [];
+      let lastFrameTime = performance.now();
+
+      // DOM References
+      const welcomeModal = document.getElementById('welcomeModal');
+      const modalErrorBox = document.getElementById('modalErrorBox');
+      const permStatusBadge = document.getElementById('permStatusBadge');
+      const micTroubleshootBanner = document.getElementById('micTroubleshootBanner');
+      const troubleshootTitle = document.getElementById('troubleshootTitle');
+      const troubleshootDesc = document.getElementById('troubleshootDesc');
+      const retryMicBtn = document.getElementById('retryMicBtn');
+      const openNewTabBtn = document.getElementById('openNewTabBtn');
+      const dismissTroubleshootBtn = document.getElementById('dismissTroubleshootBtn');
+
+      const startMicHeroBtn = document.getElementById('startMicHeroBtn');
+      const startDemoHeroBtn = document.getElementById('startDemoHeroBtn');
+      const micToggleBtn = document.getElementById('micToggleBtn');
+      const micToggleIcon = document.getElementById('micToggleIcon');
+      const micToggleLabel = document.getElementById('micToggleLabel');
+      const demoModeBtn = document.getElementById('demoModeBtn');
+      const demoSliderContainer = document.getElementById('demoSliderContainer');
+      const demoVolumeSlider = document.getElementById('demoVolumeSlider');
+      const demoSpikeBtn = document.getElementById('demoSpikeBtn');
+
+      const statusSubtitle = document.getElementById('statusSubtitle');
+      const meterIcon = document.getElementById('meterIcon');
+      const volumeLabel = document.getElementById('volumeLabel');
+      const volumeBarFill = document.getElementById('volumeBarFill');
+      const thresholdMarker = document.getElementById('thresholdMarker');
+      const volumePercent = document.getElementById('volumePercent');
+
+      const frostOverlay = document.getElementById('frostOverlay');
+      const blizzardAlertBanner = document.getElementById('blizzardAlertBanner');
+
+      const sensitivitySlider = document.getElementById('sensitivitySlider');
+      const sensitivityVal = document.getElementById('sensitivityVal');
+      const thresholdSlider = document.getElementById('thresholdSlider');
+      const thresholdVal = document.getElementById('thresholdVal');
+      const countSlider = document.getElementById('countSlider');
+      const countVal = document.getElementById('countVal');
+      const chimeToggleBtn = document.getElementById('chimeToggleBtn');
+      const chimeIcon = document.getElementById('chimeIcon');
+
+      const toggleControlsBtn = document.getElementById('toggleControlsBtn');
+      const toggleControlsIcon = document.getElementById('toggleControlsIcon');
+      const toggleControlsText = document.getElementById('toggleControlsText');
+      const controlPanelBody = document.getElementById('controlPanelBody');
+      const themeButtons = document.querySelectorAll('.theme-btn');
+
+      // ==========================================
+      // 2. CANVAS SIZING & SCENERY GENERATION
+      // ==========================================
+      function resizeCanvas() {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        state.width = window.innerWidth;
+        state.height = window.innerHeight;
+        state.groundHeight = Math.max(58, Math.min(95, state.height * 0.095));
+
+        canvas.width = state.width * dpr;
+        canvas.height = state.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        generateScenery();
+        // Keep existing particles inside updated viewport bounds
+        const floorY = state.height - state.groundHeight;
+        for (const p of particles) {
+          if (p.x > state.width - p.radius) p.x = state.width - p.radius;
+          if (p.y > floorY - p.radius) p.y = floorY - p.radius;
+        }
+      }
+
+      function generateScenery() {
+        // Twinkling night stars
+        const starCount = Math.floor((state.width * state.height) / 16000);
+        stars = Array.from({ length: Math.max(25, starCount) }, () => ({
+          x: Math.random() * state.width,
+          y: Math.random() * (state.height * 0.65),
+          size: 0.8 + Math.random() * 1.8,
+          phase: Math.random() * Math.PI * 2,
+          speed: 0.015 + Math.random() * 0.025
+        }));
+
+        // Distant snowy evergreen silhouettes
+        const treeCount = Math.max(6, Math.floor(state.width / 130));
+        trees = Array.from({ length: treeCount }, (_, i) => {
+          const segment = state.width / treeCount;
+          return {
+            x: i * segment + segment * (0.2 + Math.random() * 0.6),
+            height: 75 + Math.random() * 85,
+            width: 44 + Math.random() * 34,
+            shade: Math.random() > 0.5 ? '#132a46' : '#0f233c'
+          };
+        });
+
+        // Ambient falling snow particles
+        if (bgSnowflakes.length === 0) {
+          bgSnowflakes = Array.from({ length: 70 }, () => ({
+            x: Math.random() * state.width,
+            y: Math.random() * state.height,
+            r: 1.2 + Math.random() * 2.6,
+            speedY: 0.4 + Math.random() * 1.1,
+            drift: Math.random() * Math.PI * 2
+          }));
+        }
+      }
+
+      // ==========================================
+      // 3. BOUNCING WINTER PARTICLE SYSTEM
+      // ==========================================
+      const friendTypes = ['penguin', 'snowman', 'bear'];
+
+      function createParticle(index) {
+        const baseRadius = Math.max(18, Math.min(28, Math.min(state.width, state.height) * 0.032));
+        const radius = baseRadius * (0.85 + Math.random() * 0.35);
+        const floorY = state.height - state.groundHeight;
+        return {
+          x: radius + Math.random() * Math.max(20, state.width - radius * 2),
+          y: floorY - radius - Math.random() * (state.height * 0.35),
+          vx: (Math.random() - 0.5) * 2.5,
+          vy: (Math.random() - 0.5) * 2,
+          radius: radius,
+          angle: Math.random() * Math.PI * 2,
+          vAngle: (Math.random() - 0.5) * 0.03,
+          hopPhase: Math.random() * Math.PI * 2,
+          friendType: friendTypes[index % friendTypes.length],
+          sparkleSeed: Math.random() * 100
+        };
+      }
+
+      function syncParticleCount(targetCount) {
+        state.itemCount = targetCount;
+        while (particles.length < targetCount) {
+          particles.push(createParticle(particles.length));
+        }
+        if (particles.length > targetCount) {
+          particles.length = targetCount;
+        }
+      }
+
+      // ==========================================
+      // 4. WEB AUDIO API — MICROPHONE & CHIME
+      // ==========================================
+      function showTroubleshootBanner(title, description) {
+        troubleshootTitle.textContent = title;
+        troubleshootDesc.textContent = description;
+        micTroubleshootBanner.classList.remove('hidden');
+      }
+
+      function hideTroubleshootBanner() {
+        micTroubleshootBanner.classList.add('hidden');
+      }
+
+      function updatePermBadge(permState) {
+        if (!permStatusBadge) return;
+        if (permState === 'granted') {
+          permStatusBadge.textContent = 'Mic: Allowed';
+          permStatusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/40';
+        } else if (permState === 'denied') {
+          permStatusBadge.textContent = 'Mic: Blocked';
+          permStatusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-rose-500/20 text-rose-300 border border-rose-400/40';
+        } else {
+          permStatusBadge.textContent = 'Mic: Prompt';
+          permStatusBadge.className = 'text-[10px] font-mono px-2 py-0.5 rounded-full bg-slate-700/90 text-sky-300 border border-sky-400/30';
+        }
+      }
+
+      async function checkMicrophonePermissionState() {
+        try {
+          if (navigator.permissions && navigator.permissions.query) {
+            const status = await navigator.permissions.query({ name: 'microphone' });
+            updatePermBadge(status.state);
+            status.onchange = () => {
+              updatePermBadge(status.state);
+              if (status.state === 'granted' && state.mode !== 'mic') {
+                startMicrophone();
+              }
+            };
+            if (status.state === 'granted') {
+              startMicrophone();
+            }
+          }
+        } catch (err) {
+          // Safari and some browsers do not support querying 'microphone' permission state
+        }
+      }
+
+      function startMicrophone() {
+        modalErrorBox.classList.add('hidden');
+
+        // 1. Verify secure context / mediaDevices availability
+        if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+          const isInsecureHttp = window.location.protocol === 'http:' &&
+            window.location.hostname !== 'localhost' &&
+            window.location.hostname !== '127.0.0.1';
+          const msg = isInsecureHttp
+            ? 'Your browser blocks microphone prompts on insecure http:// links. Open this page using https:// or click "Open in New Tab".'
+            : 'Microphone capture is unavailable in this browser or embedded frame. Try opening this app directly in a full Chrome, Edge, or Safari tab.';
+          modalErrorBox.textContent = msg;
+          modalErrorBox.classList.remove('hidden');
+          showTroubleshootBanner('Secure HTTPS or Full Tab Required', msg);
+          return;
+        }
+
+        // 2. Request permission immediately inside the click gesture so the browser prompt always triggers
+        const preferredConstraints = {
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false
+          }
+        };
+
+        navigator.mediaDevices.getUserMedia(preferredConstraints)
+          .catch((err) => {
+            // Retry with basic audio constraint if hardware rejects advanced flags
+            if (err && (err.name === 'OverconstrainedError' || err.name === 'NotReadableError')) {
+              return navigator.mediaDevices.getUserMedia({ audio: true });
+            }
+            throw err;
+          })
+          .then(async (stream) => {
+            // Clean up any previous stream
+            if (micStream) {
+              micStream.getTracks().forEach((track) => track.stop());
+            }
+            micStream = stream;
+
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!audioCtx) {
+              audioCtx = new AudioContextClass();
+            }
+            if (audioCtx.state === 'suspended') {
+              await audioCtx.resume();
+            }
+
+            const source = audioCtx.createMediaStreamSource(stream);
+            analyser = audioCtx.createAnalyser();
+            analyser.fftSize = 512;
+            analyser.smoothingTimeConstant = 0.45;
+            source.connect(analyser);
+            dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+            state.mode = 'mic';
+            updatePermBadge('granted');
+            hideTroubleshootBanner();
+            welcomeModal.classList.add('opacity-0', 'pointer-events-none');
+            updateControlUI();
+          })
+          .catch((err) => {
+            console.warn('Microphone access error:', err);
+            const isEmbedded = window.self !== window.top;
+            let title = 'Microphone Permission Blocked';
+            let msg = '';
+
+            if (err && (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError')) {
+              updatePermBadge('denied');
+              if (isEmbedded) {
+                title = 'Embedded Frame Blocked Microphone';
+                msg = 'This preview frame does not have allow="microphone" permission. Click "Open in New Tab" to allow microphone access.';
+              } else {
+                msg = 'Click the lock or site-settings icon next to the URL bar, set Microphone to "Allow", and click "Retry Permission".';
+              }
+            } else if (err && (err.name === 'NotFoundError' || err.name === 'DevicesNotFoundError')) {
+              title = 'No Microphone Found';
+              msg = 'No active microphone was detected on this device. Connect a mic or use Demo Mode to simulate classroom volume.';
+            } else {
+              title = 'Could Not Start Microphone';
+              msg = (err && err.message) ? err.message : 'Please allow microphone access in your browser settings or try Demo Mode.';
+            }
+
+            modalErrorBox.textContent = msg;
+            modalErrorBox.classList.remove('hidden');
+            showTroubleshootBanner(title, msg);
+          });
+      }
+
+      function stopMicrophone() {
+        if (micStream) {
+          micStream.getTracks().forEach((track) => track.stop());
+          micStream = null;
+        }
+        analyser = null;
+        state.mode = 'idle';
+        state.rawVolume = 0;
+        updateControlUI();
+      }
+
+      function enableDemoMode() {
+        if (micStream) {
+          micStream.getTracks().forEach((track) => track.stop());
+          micStream = null;
+        }
+        analyser = null;
+        state.mode = 'demo';
+        hideTroubleshootBanner();
+        welcomeModal.classList.add('opacity-0', 'pointer-events-none');
+        updateControlUI();
+      }
+
+      /**
+       * Plays a soft, pleasant crystalline winter bell chime using Web Audio synthesis
+       * (no external sound URLs required).
+       */
+      function playWinterChime() {
+        if (!state.chimeEnabled) return;
+        const nowMs = performance.now();
+        if (nowMs - state.lastChimeTime < 4500) return; // Cooldown so it stays calm
+        state.lastChimeTime = nowMs;
+
+        try {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!audioCtx) {
+            audioCtx = new AudioContextClass();
+          }
+          if (audioCtx.state === 'suspended') {
+            audioCtx.resume();
+          }
+
+          const now = audioCtx.currentTime;
+          // Gentle major-9th winter bell notes (E5, B5, F#6)
+          const notes = [659.25, 987.77, 1479.98];
+
+          notes.forEach((freq, idx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(freq, now + idx * 0.14);
+
+            gain.gain.setValueAtTime(0.0001, now + idx * 0.14);
+            gain.gain.exponentialRampToValueAtTime(0.065 / (idx + 1), now + idx * 0.14 + 0.04);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.14 + 1.4);
+
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start(now + idx * 0.14);
+            osc.stop(now + idx * 0.14 + 1.5);
+          });
+        } catch (e) {
+          // Ignore audio context autoplay restrictions if user hasn't interacted yet
+        }
+      }
+
+      // ==========================================
+      // 5. VOLUME SAMPLING & PHYSICS UPDATE
+      // ==========================================
+      /**
+       * Samples current audio energy from either the microphone or demo slider.
+       */
+      function sampleVolume(dt) {
+        if (state.mode === 'mic' && analyser && dataArray) {
+          analyser.getByteTimeDomainData(dataArray);
+          let sumSquares = 0;
+          for (let i = 0; i < dataArray.length; i++) {
+            const normalized = (dataArray[i] - 128) / 128;
+            sumSquares += normalized * normalized;
+          }
+          const rms = Math.sqrt(sumSquares / dataArray.length);
+
+          // Subtle noise gate so dead-silent rooms settle peacefully without jitter
+          const noiseFloor = 0.0025;
+          if (rms <= noiseFloor) {
+            state.rawVolume = 0;
+          } else {
+            // Non-linear response curve boosts soft speech & light chatter while keeping loud peaks smooth
+            const adjustedRms = Math.pow(rms - noiseFloor, 0.72);
+            // Extended gain multiplier (~2.4x at min up to ~15.9x at max sensitivity)
+            const gainFactor = 2.4 + Math.pow(state.sensitivity, 1.15) * 13.5;
+            state.rawVolume = Math.min(1, adjustedRms * gainFactor);
+          }
+        } else if (state.mode === 'demo') {
+          // Subtle organic fluctuation around the demo slider value
+          let base = state.demoVolume;
+          if (state.demoSpikeTimer > 0) {
+            state.demoSpikeTimer -= dt;
+            base = 0.94;
+          }
+          const wave = Math.sin(performance.now() * 0.006) * 0.035 + (Math.random() - 0.5) * 0.03;
+          state.rawVolume = Math.max(0, Math.min(1, base + wave));
+        } else {
+          // Gentle ambient sway while idle on welcome screen
+          state.rawVolume = 0.04 + Math.abs(Math.sin(performance.now() * 0.0012)) * 0.05;
+        }
+
+        // Smooth rise and gradual decay so snowballs glide naturally
+        const smoothing = state.rawVolume > state.smoothedVolume ? 0.28 : 0.1;
+        state.smoothedVolume += (state.rawVolume - state.smoothedVolume) * smoothing;
+      }
+
+      function updatePhysics(time) {
+        const w = state.width;
+        const floorY = state.height - state.groundHeight;
+        const ceilingY = 68; // Keep clear of top header bar
+        const vol = state.smoothedVolume;
+
+        // Gravity decreases slightly when loud so snow floats and swirls energetically
+        const gravity = 0.42 - vol * 0.15;
+        const airDrag = 0.992;
+        const floorRestitution = 0.68;
+
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+
+          // Apply gravity
+          p.vy += gravity;
+
+          // Sound-driven upward bounce & gentle horizontal swirl (triggers even on gentle voices)
+          if (vol > 0.02) {
+            const distFromFloor = Math.max(0, floorY - (p.y + p.radius));
+            // Stronger impulse when resting near the snow floor, plus gentle mid-air lift
+            if (distFromFloor < 32) {
+              const jumpStrength = vol * (13 + Math.sin(time * 0.015 + p.hopPhase) * 3.8);
+              p.vy -= jumpStrength * 0.38;
+              p.vx += (Math.random() - 0.5) * vol * 2.8;
+              p.vAngle += (Math.random() - 0.5) * vol * 0.045;
+            } else {
+              // Mid-air wind swirl
+              p.vy -= vol * 0.32;
+              p.vx += Math.sin(time * 0.004 + p.hopPhase) * vol * 0.25;
+            }
+          }
+
+          // Apply velocities & drag
+          p.vx *= airDrag;
+          p.vy *= airDrag;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.angle += p.vAngle;
+          p.vAngle *= 0.985;
+
+          // Left & Right Walls
+          if (p.x - p.radius < 0) {
+            p.x = p.radius;
+            p.vx = Math.abs(p.vx) * 0.78;
+          } else if (p.x + p.radius > w) {
+            p.x = w - p.radius;
+            p.vx = -Math.abs(p.vx) * 0.78;
+          }
+
+          // Ceiling Bounce
+          if (p.y - p.radius < ceilingY) {
+            p.y = ceilingY + p.radius;
+            p.vy = Math.abs(p.vy) * 0.55;
+          }
+
+          // Soft Snowy Ground Bounce
+          if (p.y + p.radius > floorY) {
+            p.y = floorY - p.radius;
+            if (Math.abs(p.vy) > 1.2) {
+              p.vy = -Math.abs(p.vy) * floorRestitution;
+            } else {
+              p.vy = 0;
+            }
+            // Snow friction slows horizontal rolling when quiet
+            p.vx *= vol > 0.08 ? 0.96 : 0.85;
+            p.vAngle *= 0.85;
+          }
+        }
+
+        // Elastic Particle-to-Particle Collisions
+        for (let i = 0; i < particles.length; i++) {
+          for (let j = i + 1; j < particles.length; j++) {
+            const a = particles[i];
+            const b = particles[j];
+            const dx = b.x - a.x;
+            const dy = b.y - a.y;
+            const minDist = a.radius + b.radius;
+            const distSq = dx * dx + dy * dy;
+
+            if (distSq > 0 && distSq < minDist * minDist) {
+              const dist = Math.sqrt(distSq);
+              const nx = dx / dist;
+              const ny = dy / dist;
+              const overlap = (minDist - dist) * 0.5;
+
+              a.x -= nx * overlap;
+              a.y -= ny * overlap;
+              b.x += nx * overlap;
+              b.y += ny * overlap;
+
+              const dvx = b.vx - a.vx;
+              const dvy = b.vy - a.vy;
+              const velAlongNormal = dvx * nx + dvy * ny;
+
+              if (velAlongNormal < 0) {
+                const restitution = 0.75;
+                const impulse = -(1 + restitution) * velAlongNormal * 0.5;
+                a.vx -= impulse * nx;
+                a.vy -= impulse * ny;
+                b.vx += impulse * nx;
+                b.vy += impulse * ny;
+              }
+            }
+          }
+        }
+      }
+
+      // ==========================================
+      // 6. WINTER SCENE & THEME RENDERERS
+      // ==========================================
+      function drawBackground(time) {
+        const w = state.width;
+        const h = state.height;
+        const floorY = h - state.groundHeight;
+        const vol = state.smoothedVolume;
+
+        // Deep Arctic Twilight Sky Gradient (shifts subtly warmer/brighter during flurry)
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, floorY);
+        skyGrad.addColorStop(0, '#071324');
+        skyGrad.addColorStop(0.55, '#0f294a');
+        skyGrad.addColorStop(1, vol > state.alertThreshold ? '#1e3a5f' : '#16385c');
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, w, h);
+
+        // Northern Lights (Aurora Borealis) gentle ribbon
+        ctx.save();
+        ctx.globalAlpha = 0.16 + vol * 0.18;
+        const auroraGrad = ctx.createLinearGradient(0, h * 0.08, w, h * 0.42);
+        auroraGrad.addColorStop(0, 'rgba(45, 212, 191, 0)');
+        auroraGrad.addColorStop(0.35, 'rgba(56, 189, 248, 0.7)');
+        auroraGrad.addColorStop(0.65, 'rgba(52, 211, 153, 0.65)');
+        auroraGrad.addColorStop(1, 'rgba(129, 140, 248, 0)');
+        ctx.fillStyle = auroraGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, h * 0.25);
+        for (let x = 0; x <= w; x += 60) {
+          const y = h * 0.2 + Math.sin(x * 0.004 + time * 0.0008) * 35;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(w, h * 0.45);
+        ctx.lineTo(0, h * 0.45);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Twinkling Stars
+        for (const s of stars) {
+          const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(time * 0.002 + s.phase));
+          ctx.fillStyle = `rgba(224, 242, 254, ${twinkle.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Soft Glowing Winter Moon
+        const moonX = w * 0.84;
+        const moonY = h * 0.18;
+        const moonGlow = ctx.createRadialGradient(moonX, moonY, 8, moonX, moonY, 85);
+        moonGlow.addColorStop(0, 'rgba(240, 249, 255, 0.95)');
+        moonGlow.addColorStop(0.3, 'rgba(186, 230, 253, 0.3)');
+        moonGlow.addColorStop(1, 'rgba(186, 230, 253, 0)');
+        ctx.fillStyle = moonGlow;
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 85, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#f0f9ff';
+        ctx.beginPath();
+        ctx.arc(moonX, moonY, 24, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Distant Rolling Snow Hills
+        ctx.fillStyle = '#122b49';
+        ctx.beginPath();
+        ctx.moveTo(0, floorY);
+        for (let x = 0; x <= w; x += 40) {
+          const hillY = floorY - 38 - Math.sin(x * 0.0035 + 1.2) * 26 - Math.cos(x * 0.007) * 12;
+          ctx.lineTo(x, hillY);
+        }
+        ctx.lineTo(w, floorY);
+        ctx.closePath();
+        ctx.fill();
+
+        // Evergreen Pine Silhouettes along horizon
+        for (const t of trees) {
+          drawPineTree(t.x, floorY - 14, t.width, t.height, t.shade);
+        }
+
+        // Ambient Falling Background Snowflakes (speed scales with classroom volume)
+        const fallBoost = 1 + vol * 5.5;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+        for (const f of bgSnowflakes) {
+          f.y += f.speedY * fallBoost;
+          f.x += Math.sin(time * 0.0015 + f.drift) * (0.4 + vol * 2.2);
+          if (f.y > floorY) {
+            f.y = -5;
+            f.x = Math.random() * w;
+          }
+          if (f.x > w) f.x = 0;
+          if (f.x < 0) f.x = w;
+
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Foreground Snowbank Floor
+        const snowGrad = ctx.createLinearGradient(0, floorY - 8, 0, h);
+        snowGrad.addColorStop(0, '#f8fafc');
+        snowGrad.addColorStop(0.35, '#e0f2fe');
+        snowGrad.addColorStop(1, '#bae6fd');
+        ctx.fillStyle = snowGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, floorY);
+        for (let x = 0; x <= w; x += 50) {
+          const waveY = floorY + Math.sin(x * 0.008) * 4;
+          ctx.lineTo(x, waveY);
+        }
+        ctx.lineTo(w, h);
+        ctx.lineTo(0, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      function drawPineTree(x, baseY, width, height, color) {
+        ctx.fillStyle = color;
+        const tiers = 3;
+        for (let i = 0; i < tiers; i++) {
+          const tierBottom = baseY - (i * height * 0.25);
+          const tierTop = tierBottom - height * 0.48;
+          const halfW = (width * 0.5) * (1 - i * 0.22);
+          ctx.beginPath();
+          ctx.moveTo(x, tierTop);
+          ctx.lineTo(x - halfW, tierBottom);
+          ctx.lineTo(x + halfW, tierBottom);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      function drawSnowball(p) {
+        const r = p.radius;
+        const grad = ctx.createRadialGradient(-r * 0.3, -r * 0.3, r * 0.15, 0, 0, r);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.65, '#e0f2fe');
+        grad.addColorStop(1, '#93c5fd');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Crisp icy rim highlight
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Subtle sparkle glint
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.beginPath();
+        ctx.arc(-r * 0.32, -r * 0.32, r * 0.18, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      function drawSnowflakeItem(p) {
+        const r = p.radius * 1.05;
+        // Soft translucent frost medallion backing for clear visibility
+        const bgGrad = ctx.createRadialGradient(0, 0, 2, 0, 0, r);
+        bgGrad.addColorStop(0, 'rgba(224, 242, 254, 0.45)');
+        bgGrad.addColorStop(1, 'rgba(125, 211, 252, 0.12)');
+        ctx.fillStyle = bgGrad;
+        ctx.beginPath();
+        ctx.arc(0, 0, r, 0, Math.PI * 2);
+        ctx.fill();
+
+        // 6-pointed crystalline snowflake arms
+        ctx.strokeStyle = '#f0f9ff';
+        ctx.lineWidth = Math.max(2, r * 0.11);
+        ctx.lineCap = 'round';
+
+        for (let i = 0; i < 6; i++) {
+          ctx.save();
+          ctx.rotate((i * Math.PI) / 3);
+          ctx.beginPath();
+          ctx.moveTo(0, 0);
+          ctx.lineTo(0, -r * 0.85);
+          // V-branches
+          ctx.moveTo(0, -r * 0.48);
+          ctx.lineTo(-r * 0.24, -r * 0.68);
+          ctx.moveTo(0, -r * 0.48);
+          ctx.lineTo(r * 0.24, -r * 0.68);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function drawMarshmallow(p) {
+        const w = p.radius * 1.75;
+        const h = p.radius * 1.65;
+        const corner = p.radius * 0.45;
+
+        // Soft toasted-cream pillow body
+        const grad = ctx.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+        grad.addColorStop(0, '#ffffff');
+        grad.addColorStop(0.75, '#fef3c7');
+        grad.addColorStop(1, '#fde68a');
+
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.roundRect(-w / 2, -h / 2, w, h, corner);
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Cute kawaii eyes & rosy cheeks
+        ctx.fillStyle = '#334155';
+        ctx.beginPath();
+        ctx.arc(-w * 0.18, -h * 0.04, rScale(p.radius, 0.1), 0, Math.PI * 2);
+        ctx.arc(w * 0.18, -h * 0.04, rScale(p.radius, 0.1), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Rosy cheeks
+        ctx.fillStyle = 'rgba(251, 113, 133, 0.55)';
+        ctx.beginPath();
+        ctx.arc(-w * 0.26, h * 0.12, rScale(p.radius, 0.12), 0, Math.PI * 2);
+        ctx.arc(w * 0.26, h * 0.12, rScale(p.radius, 0.12), 0, Math.PI * 2);
+        ctx.fill();
+
+        // Tiny smile
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.arc(0, h * 0.06, w * 0.1, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.stroke();
+      }
+
+      function drawWinterFriend(p) {
+        const r = p.radius;
+        if (p.friendType === 'penguin') {
+          // Penguin body
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          // White belly
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath();
+          ctx.ellipse(0, r * 0.14, r * 0.68, r * 0.72, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Eyes
+          ctx.fillStyle = '#0f172a';
+          ctx.beginPath();
+          ctx.arc(-r * 0.26, -r * 0.22, r * 0.11, 0, Math.PI * 2);
+          ctx.arc(r * 0.26, -r * 0.22, r * 0.11, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Orange beak
+          ctx.fillStyle = '#f97316';
+          ctx.beginPath();
+          ctx.moveTo(-r * 0.18, -r * 0.06);
+          ctx.lineTo(r * 0.18, -r * 0.06);
+          ctx.lineTo(0, r * 0.14);
+          ctx.closePath();
+          ctx.fill();
+        } else if (p.friendType === 'snowman') {
+          // Snowman face
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#bae6fd';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Coal eyes
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(-r * 0.28, -r * 0.2, r * 0.1, 0, Math.PI * 2);
+          ctx.arc(r * 0.28, -r * 0.2, r * 0.1, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Carrot nose
+          ctx.fillStyle = '#fb923c';
+          ctx.beginPath();
+          ctx.moveTo(0, -r * 0.06);
+          ctx.lineTo(r * 0.42, r * 0.04);
+          ctx.lineTo(0, r * 0.12);
+          ctx.closePath();
+          ctx.fill();
+        } else {
+          // Polar Bear ears
+          ctx.fillStyle = '#f1f5f9';
+          ctx.beginPath();
+          ctx.arc(-r * 0.65, -r * 0.68, r * 0.32, 0, Math.PI * 2);
+          ctx.arc(r * 0.65, -r * 0.68, r * 0.32, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Polar Bear head
+          ctx.fillStyle = '#ffffff';
+          ctx.beginPath();
+          ctx.arc(0, 0, r, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Snout
+          ctx.fillStyle = '#e2e8f0';
+          ctx.beginPath();
+          ctx.ellipse(0, r * 0.18, r * 0.38, r * 0.28, 0, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Nose & Eyes
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath();
+          ctx.arc(0, r * 0.1, r * 0.13, 0, Math.PI * 2);
+          ctx.arc(-r * 0.3, -r * 0.2, r * 0.09, 0, Math.PI * 2);
+          ctx.arc(r * 0.3, -r * 0.2, r * 0.09, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function rScale(r, factor) {
+        return Math.max(1.5, r * factor);
+      }
+
+      function drawParticles() {
+        for (const p of particles) {
+          ctx.save();
+          ctx.translate(p.x, p.y);
+          ctx.rotate(p.angle);
+
+          // Soft drop shadow
+          ctx.shadowColor = 'rgba(7, 19, 36, 0.35)';
+          ctx.shadowBlur = 8;
+          ctx.shadowOffsetY = 4;
+
+          if (state.theme === 'snowballs') {
+            drawSnowball(p);
+          } else if (state.theme === 'snowflakes') {
+            drawSnowflakeItem(p);
+          } else if (state.theme === 'marshmallows') {
+            drawMarshmallow(p);
+          } else {
+            drawWinterFriend(p);
+          }
+
+          ctx.restore();
+        }
+      }
+
+      // ==========================================
+      // 7. HUD METER & ALERT FEEDBACK UPDATES
+      // ==========================================
+      function updateMeterAndAlerts() {
+        const pct = Math.round(state.smoothedVolume * 100);
+        const threshPct = Math.round(state.alertThreshold * 100);
+
+        volumeBarFill.style.width = `${Math.max(3, pct)}%`;
+        volumePercent.textContent = `${pct}%`;
+        thresholdMarker.style.left = `${threshPct}%`;
+
+        const isTooLoud = state.smoothedVolume >= state.alertThreshold && state.mode !== 'idle';
+
+        if (isTooLoud) {
+          volumeLabel.textContent = 'Too Loud!';
+          volumeLabel.className = 'text-xs font-bold uppercase tracking-wider text-rose-300';
+          meterIcon.className = 'fa-solid fa-volume-high text-rose-400 text-sm animate-pulse';
+
+          frostOverlay.classList.add('active');
+          blizzardAlertBanner.classList.remove('opacity-0', 'scale-90');
+          blizzardAlertBanner.classList.add('opacity-100', 'scale-100');
+
+          if (!state.isAlerting) {
+            state.isAlerting = true;
+            playWinterChime();
+          }
+        } else {
+          state.isAlerting = false;
+          frostOverlay.classList.remove('active');
+          blizzardAlertBanner.classList.add('opacity-0', 'scale-90');
+          blizzardAlertBanner.classList.remove('opacity-100', 'scale-100');
+
+          if (pct < 30) {
+            volumeLabel.textContent = 'Calm';
+            volumeLabel.className = 'text-xs font-semibold uppercase tracking-wider text-teal-300';
+            meterIcon.className = 'fa-solid fa-volume-low text-teal-300 text-sm';
+          } else {
+            volumeLabel.textContent = 'Working';
+            volumeLabel.className = 'text-xs font-semibold uppercase tracking-wider text-sky-200';
+            meterIcon.className = 'fa-solid fa-volume-low text-sky-300 text-sm';
+          }
+        }
+      }
+
+      function updateControlUI() {
+        if (state.mode === 'mic') {
+          micToggleBtn.className = 'flex-1 bg-emerald-500 hover:bg-emerald-400 text-white font-semibold py-2.5 px-3 rounded-2xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer';
+          micToggleIcon.className = 'fa-solid fa-microphone-lines';
+          micToggleLabel.textContent = 'Mic Live';
+          statusSubtitle.textContent = 'Listening live via classroom microphone';
+          demoSliderContainer.classList.add('hidden');
+          demoModeBtn.classList.remove('ring-2', 'ring-sky-400');
+        } else if (state.mode === 'demo') {
+          micToggleBtn.className = 'flex-1 bg-sky-500 hover:bg-sky-400 text-white font-semibold py-2.5 px-3 rounded-2xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer';
+          micToggleIcon.className = 'fa-solid fa-microphone';
+          micToggleLabel.textContent = 'Enable Mic';
+          statusSubtitle.textContent = 'Demo Mode — Use the Test Noise slider below';
+          demoSliderContainer.classList.remove('hidden');
+          demoModeBtn.classList.add('ring-2', 'ring-sky-400');
+        } else {
+          micToggleBtn.className = 'flex-1 bg-sky-500 hover:bg-sky-400 text-white font-semibold py-2.5 px-3 rounded-2xl text-xs sm:text-sm shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer';
+          micToggleIcon.className = 'fa-solid fa-microphone';
+          micToggleLabel.textContent = 'Enable Mic';
+          statusSubtitle.textContent = 'Microphone paused';
+          demoSliderContainer.classList.add('hidden');
+          demoModeBtn.classList.remove('ring-2', 'ring-sky-400');
+        }
+      }
+
+      // ==========================================
+      // 8. INTERACTIVE EVENTS & MAIN ANIMATION LOOP
+      // ==========================================
+      // Tap or click anywhere on the sky to playfully swirl nearby snow!
+      function impulseAtPoint(clientX, clientY) {
+        for (const p of particles) {
+          const dx = p.x - clientX;
+          const dy = p.y - clientY;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          if (dist < 180) {
+            const force = (1 - dist / 180) * 14;
+            p.vx += (dx / (dist || 1)) * force + (Math.random() - 0.5) * 4;
+            p.vy -= Math.abs(force) * 0.9 + 5;
+            p.vAngle += (Math.random() - 0.5) * 0.15;
+          }
+        }
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        impulseAtPoint(e.clientX, e.clientY);
+      });
+
+      startMicHeroBtn.addEventListener('click', startMicrophone);
+      startDemoHeroBtn.addEventListener('click', enableDemoMode);
+      retryMicBtn.addEventListener('click', startMicrophone);
+      dismissTroubleshootBtn.addEventListener('click', hideTroubleshootBanner);
+      openNewTabBtn.addEventListener('click', () => {
+        window.open(window.location.href, '_blank', 'noopener,noreferrer');
+      });
+
+      micToggleBtn.addEventListener('click', () => {
+        if (state.mode === 'mic') {
+          stopMicrophone();
+        } else {
+          startMicrophone();
+        }
+      });
+
+      demoModeBtn.addEventListener('click', () => {
+        if (state.mode === 'demo') {
+          state.mode = 'idle';
+          updateControlUI();
+        } else {
+          enableDemoMode();
+        }
+      });
+
+      demoVolumeSlider.addEventListener('input', (e) => {
+        state.demoVolume = Number(e.target.value) / 100;
+      });
+
+      demoSpikeBtn.addEventListener('click', () => {
+        state.demoSpikeTimer = 1.6;
+      });
+
+      sensitivitySlider.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.sensitivity = val / 100;
+        sensitivityVal.textContent = `${val}%`;
+      });
+
+      thresholdSlider.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        state.alertThreshold = val / 100;
+        thresholdVal.textContent = `${val}%`;
+        thresholdMarker.style.left = `${val}%`;
+      });
+
+      countSlider.addEventListener('input', (e) => {
+        const val = Number(e.target.value);
+        countVal.textContent = val;
+        syncParticleCount(val);
+      });
+
+      chimeToggleBtn.addEventListener('click', () => {
+        state.chimeEnabled = !state.chimeEnabled;
+        if (state.chimeEnabled) {
+          chimeIcon.className = 'fa-solid fa-bell';
+          chimeToggleBtn.className = 'text-amber-300 hover:text-amber-200 transition cursor-pointer';
+        } else {
+          chimeIcon.className = 'fa-solid fa-bell-slash';
+          chimeToggleBtn.className = 'text-slate-500 hover:text-slate-300 transition cursor-pointer';
+        }
+      });
+
+      themeButtons.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          themeButtons.forEach((b) => {
+            b.classList.remove('active', 'bg-sky-500/30', 'border-sky-400/60', 'text-white');
+            b.classList.add('border-transparent', 'text-slate-300');
+          });
+          btn.classList.add('active', 'bg-sky-500/30', 'border-sky-400/60', 'text-white');
+          btn.classList.remove('border-transparent', 'text-slate-300');
+          state.theme = btn.dataset.theme;
+        });
+      });
+
+      toggleControlsBtn.addEventListener('click', () => {
+        state.controlsVisible = !state.controlsVisible;
+        if (state.controlsVisible) {
+          controlPanelBody.classList.remove('hidden');
+          toggleControlsIcon.className = 'fa-solid fa-chevron-down';
+          toggleControlsText.textContent = 'Hide Controls';
+        } else {
+          controlPanelBody.classList.add('hidden');
+          toggleControlsIcon.className = 'fa-solid fa-chevron-up';
+          toggleControlsText.textContent = 'Teacher Controls';
+        }
+      });
+
+      window.addEventListener('resize', resizeCanvas);
+
+      function animateLoop(now) {
+        const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+        lastFrameTime = now;
+
+        sampleVolume(dt);
+        updatePhysics(now);
+        drawBackground(now);
+        drawParticles();
+        updateMeterAndAlerts();
+
+        requestAnimationFrame(animateLoop);
+      }
+
+      // Initialize on window load
+      window.onload = function () {
+        resizeCanvas();
+        syncParticleCount(state.itemCount);
+        checkMicrophonePermissionState();
+        requestAnimationFrame(animateLoop);
+      };
+    })();
+  </script>
+</body>
+</html>
